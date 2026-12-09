@@ -39,6 +39,10 @@
           <span id="syncDot" class="w-2 h-2 rounded-full bg-amber-500"></span>
           <span id="syncStatusLabel">Local Mode (Setup Sheet)</span>
         </button>
+        <button id="btnSyncQueue" type="button" class="hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200 transition cursor-pointer">
+          <span class="w-2 h-2 rounded-full bg-amber-600 animate-pulse"></span>
+          <span id="syncQueueLabel">Sync Queue (0)</span>
+        </button>
 
         <!-- Language Toggle -->
         <button id="btnLangToggle" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition cursor-pointer">
@@ -105,6 +109,12 @@
           <button id="btnJumpNextScheduled" type="button" class="px-3 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-semibold cursor-pointer" data-i18n="btnNextScheduled">Next Scheduled Day</button>
         </div>
       </div>
+
+      <!-- School-by-School Upcoming Test Reminder Banner -->
+      <div id="testReminderBanner" class="hidden bg-rose-50 border border-rose-200 rounded-xl p-3.5 shadow-sm space-y-2 no-print"></div>
+
+      <!-- Overdue Tasks Carry-Forward Section -->
+      <div id="overdueTasksSection" class="hidden bg-amber-50/70 border border-amber-200 rounded-xl p-3.5 shadow-sm space-y-2.5 no-print"></div>
 
       <!-- School quick filter for Today -->
       <div class="flex flex-wrap items-center gap-2 no-print" id="todaySchoolPills"></div>
@@ -265,6 +275,8 @@ function doPost(e) {
   }
   if (body.action === 'updateTask') {
     var row = Number(body.row);
+    if (body.date !== undefined) sheet.getRange(row, 1).setValue(body.date);
+    if (body.day !== undefined) sheet.getRange(row, 2).setValue(body.day);
     if (body.status !== undefined) sheet.getRange(row, 7).setValue(body.status);
     if (body.feedback !== undefined) sheet.getRange(row, 9).setValue(body.feedback);
     return jsonOut({ ok: true, row: row });
@@ -278,8 +290,11 @@ function doPost(e) {
     var updates = body.updates || [];
     for (var i = 0; i &lt; updates.length; i++) {
       var u = updates[i];
-      sheet.getRange(Number(u.row), 7).setValue(u.status);
-      sheet.getRange(Number(u.row), 9).setValue(u.feedback || '');
+      var r = Number(u.row);
+      if (u.date !== undefined) sheet.getRange(r, 1).setValue(u.date);
+      if (u.day !== undefined) sheet.getRange(r, 2).setValue(u.day);
+      if (u.status !== undefined) sheet.getRange(r, 7).setValue(u.status);
+      if (u.feedback !== undefined) sheet.getRange(r, 9).setValue(u.feedback);
     }
     return jsonOut({ ok: true, count: updates.length });
   }
@@ -401,7 +416,10 @@ function jsonOut(obj) {
         feedbackPlaceholder: "Why was this task not completed, or any class notes...",
         saveFeedback: "Save Note",
         noTasksTitle: "No tasks scheduled for this date",
-        noTasksSub: "Select another date or jump to the next scheduled school day."
+        noTasksSub: "Select another date or jump to the next scheduled school day.",
+        testReminderTitle: "Upcoming Test Alerts (Next 3 Days)",
+        overdueTitle: "Overdue Tasks (Carry-Forward)",
+        rescheduleBtn: "Reschedule +7 Days"
       },
       gu: {
         addTask: "નવું કાર્ય ઉમેરો",
@@ -442,7 +460,10 @@ function jsonOut(obj) {
         feedbackPlaceholder: "કાર્ય પૂર્ણ ન થવાનું કારણ અથવા વર્ગની નોંધ લખો...",
         saveFeedback: "નોંધ સાચવો",
         noTasksTitle: "આ તારીખે કોઈ કાર્ય નિર્ધારિત નથી",
-        noTasksSub: "બીજી તારીખ પસંદ કરો અથવા આગલા નિર્ધારિત દિવસ પર જાઓ."
+        noTasksSub: "બીજી તારીખ પસંદ કરો અથવા આગલા નિર્ધારિત દિવસ પર જાઓ.",
+        testReminderTitle: "આગામી કસોટીની સૂચના (આવતા ૩ દિવસ)",
+        overdueTitle: "બાકી રહેલા અગાઉના કાર્યો",
+        rescheduleBtn: "આગલા અઠવાડિયે ખસેડો (+7 દિવસ)"
       }
     };
 
@@ -456,9 +477,11 @@ function jsonOut(obj) {
     const STORAGE_KEY_TASKS = "neev_tracker_tasks_v1";
     const STORAGE_KEY_URL = "neev_tracker_sheet_url_v1";
     const STORAGE_KEY_LANG = "neev_tracker_lang_v1";
+    const STORAGE_KEY_QUEUE = "neev_tracker_sync_queue_v1";
 
     let state = {
       tasks: [],
+      syncQueue: [],
       sheetUrl: "",
       lang: "en",
       activeTab: "today",
@@ -490,6 +513,8 @@ function jsonOut(obj) {
       try {
         const raw = localStorage.getItem(STORAGE_KEY_TASKS);
         if (raw) savedTasks = JSON.parse(raw);
+        const qRaw = localStorage.getItem(STORAGE_KEY_QUEUE);
+        if (qRaw) state.syncQueue = JSON.parse(qRaw) || [];
         state.sheetUrl = localStorage.getItem(STORAGE_KEY_URL) || "";
         state.lang = localStorage.getItem(STORAGE_KEY_LANG) || "en";
       } catch (e) {}
@@ -507,6 +532,7 @@ function jsonOut(obj) {
     function saveLocal() {
       try {
         localStorage.setItem(STORAGE_KEY_TASKS, JSON.stringify(state.tasks));
+        localStorage.setItem(STORAGE_KEY_QUEUE, JSON.stringify(state.syncQueue));
         localStorage.setItem(STORAGE_KEY_URL, state.sheetUrl);
         localStorage.setItem(STORAGE_KEY_LANG, state.lang);
       } catch (e) {}
@@ -547,38 +573,101 @@ function jsonOut(obj) {
       const btn = document.getElementById("btnOpenSync");
       const dot = document.getElementById("syncDot");
       const lbl = document.getElementById("syncStatusLabel");
+      const qBtn = document.getElementById("btnSyncQueue");
+      const qLbl = document.getElementById("syncQueueLabel");
       if (state.sheetUrl) {
         btn.className = "inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100";
         dot.className = "w-2 h-2 rounded-full bg-emerald-500";
-        lbl.textContent = "Google Sheet Connected";
+        lbl.textContent = navigator.onLine ? "Google Sheet Connected" : "Offline (Queue Active)";
       } else {
         btn.className = "inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100";
         dot.className = "w-2 h-2 rounded-full bg-amber-500";
         lbl.textContent = "Local Mode (Setup Sheet)";
       }
+      if (state.syncQueue.length > 0) {
+        qBtn.classList.remove("hidden");
+        qLbl.textContent = `Sync Queue (${state.syncQueue.length})`;
+      } else {
+        qBtn.classList.add("hidden");
+      }
+    }
+
+    function enqueueSync(payload) {
+      if (payload.row) {
+        state.syncQueue = state.syncQueue.filter(q => q.row !== payload.row);
+      }
+      state.syncQueue.push(payload);
+      saveLocal();
+      updateSyncBadge();
+    }
+
+    async function flushSyncQueue() {
+      if (!state.sheetUrl || state.syncQueue.length === 0) return;
+      if (!navigator.onLine) {
+        showToast("Still offline. Updates stay in queue.", "warn");
+        return;
+      }
+      const updates = state.syncQueue.filter(q => q.row);
+      const adds = state.syncQueue.filter(q => !q.row && q.action === "addTask");
+      try {
+        if (updates.length > 0) {
+          const res = await fetch(state.sheetUrl, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({ action: "bulkSync", updates })
+          });
+          const data = await res.json();
+          if (!data || !data.ok) throw new Error("bulkSync failed");
+        }
+        for (const item of adds) {
+          await fetch(state.sheetUrl, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify(item)
+          });
+        }
+        state.syncQueue = [];
+        saveLocal();
+        updateSyncBadge();
+        showToast("Offline queue synced to Google Sheet!", "success");
+      } catch (err) {
+        showToast("Sync queue retry failed. Kept locally.", "warn");
+      }
     }
 
     async function syncTaskToSheet(task) {
+      const payload = {
+        action: "updateTask",
+        row: task.row,
+        date: task.date,
+        day: task.day,
+        status: task.status,
+        feedback: task.feedback || ""
+      };
       if (!state.sheetUrl) return;
+      if (!navigator.onLine || !task.row) {
+        if (task.row) {
+          enqueueSync(payload);
+          showToast("Offline: queued for Google Sheet sync.", "info");
+        }
+        return;
+      }
       try {
         const res = await fetch(state.sheetUrl, {
           method: "POST",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({
-            action: "updateTask",
-            row: task.row,
-            status: task.status,
-            feedback: task.feedback || ""
-          })
+          body: JSON.stringify(payload)
         });
         const data = await res.json();
         if (data && data.ok) {
           showToast("Saved to Google Sheet!", "success");
         } else {
-          showToast("Sheet sync returned an error. Saved locally.", "warn");
+          enqueueSync(payload);
+          showToast("Sheet error: added to Sync Queue.", "warn");
         }
       } catch (err) {
-        showToast("Could not reach Google Sheet. Saved locally.", "warn");
+        enqueueSync(payload);
+        showToast("Offline / unreachable: added to Sync Queue.", "warn");
       }
     }
 
@@ -767,9 +856,133 @@ function jsonOut(obj) {
       return next || dates[0] || fromDate;
     }
 
+    function addDaysToDate(dateStr, days) {
+      const d = new Date(dateStr + "T00:00:00");
+      d.setDate(d.getDate() + days);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    }
+
+    function renderTestReminderBanner() {
+      const banner = document.getElementById("testReminderBanner");
+      const endWindow = addDaysToDate(state.selectedDate, 3);
+      const upcomingTests = state.tasks.filter(x =>
+        x.type === "Test" &&
+        x.status === "Pending" &&
+        x.date >= state.selectedDate &&
+        x.date <= endWindow
+      );
+      if (upcomingTests.length === 0) {
+        banner.classList.add("hidden");
+        banner.innerHTML = "";
+        return;
+      }
+      banner.classList.remove("hidden");
+      banner.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-xs sm:text-sm font-bold text-rose-900">${t("testReminderTitle")}</h3>
+          <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-200 text-rose-900">${upcomingTests.length}</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          ${upcomingTests.map(tst => `
+            <button type="button" class="test-jump-btn text-left p-2.5 rounded-lg bg-white border border-rose-200 hover:border-rose-400 transition cursor-pointer" data-date="${escapeHtml(tst.date)}">
+              <div class="flex items-center justify-between text-[11px] font-bold text-rose-700">
+                <span>${escapeHtml(tst.school)}</span>
+                <span>${escapeHtml(tst.date)} (${escapeHtml(tst.day)})</span>
+              </div>
+              <p class="text-xs font-semibold text-slate-800 mt-0.5">${escapeHtml(tst.subject)} — ${escapeHtml(tst.chapter)}</p>
+            </button>
+          `).join("")}
+        </div>
+      `;
+      banner.querySelectorAll(".test-jump-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.selectedDate = btn.getAttribute("data-date");
+          renderTodayView();
+        });
+      });
+    }
+
+    function renderOverdueSection() {
+      const box = document.getElementById("overdueTasksSection");
+      const overdue = state.tasks.filter(x =>
+        x.status === "Pending" &&
+        x.date < state.selectedDate &&
+        (!state.todaySchoolFilter || x.school === state.todaySchoolFilter)
+      ).sort((a, b) => a.date.localeCompare(b.date));
+
+      if (overdue.length === 0) {
+        box.classList.add("hidden");
+        box.innerHTML = "";
+        return;
+      }
+
+      box.classList.remove("hidden");
+      box.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-xs sm:text-sm font-bold text-amber-900">${t("overdueTitle")}</h3>
+          <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-200 text-amber-900">${overdue.length}</span>
+        </div>
+        <div class="space-y-2"></div>
+      `;
+      const listEl = box.querySelector(".space-y-2");
+      overdue.slice(0, 8).forEach(task => {
+        const meta = parseMeta(task.notes);
+        const row = document.createElement("div");
+        row.className = "bg-white rounded-lg border border-amber-200 p-3 flex flex-wrap items-center justify-between gap-2";
+        row.innerHTML = `
+          <div class="min-w-[200px] flex-1">
+            <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span class="font-bold text-amber-800">${escapeHtml(task.date)}</span>
+              <span class="font-semibold text-slate-800">${escapeHtml(task.school)}</span>
+              <span class="text-slate-500">${escapeHtml(task.subject)} ${meta.std ? "• " + escapeHtml(meta.std) : ""}</span>
+            </div>
+            <p class="text-xs sm:text-sm font-bold text-slate-900 mt-0.5">${escapeHtml(task.chapter)}</p>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" class="overdue-done-btn px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer">${t("markDone")}</button>
+            <button type="button" class="overdue-resched-btn px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer">${t("rescheduleBtn")}</button>
+          </div>
+        `;
+        row.querySelector(".overdue-done-btn").addEventListener("click", () => {
+          task.status = "Completed";
+          saveLocal();
+          updateKPIs();
+          renderTodayView();
+          syncTaskToSheet(task);
+        });
+        row.querySelector(".overdue-resched-btn").addEventListener("click", () => {
+          const oldDate = task.date;
+          const newDate = addDaysToDate(oldDate, 7);
+          const dObj = new Date(newDate + "T00:00:00");
+          const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+          task.date = newDate;
+          task.day = dayNames[dObj.getDay()] || task.day;
+          const noteTag = `Carried forward from ${oldDate}`;
+          task.feedback = task.feedback ? `${task.feedback} | ${noteTag}` : noteTag;
+          saveLocal();
+          updateKPIs();
+          renderTodayView();
+          showToast(`Rescheduled to ${newDate}`, "success");
+          syncTaskToSheet(task);
+        });
+        listEl.appendChild(row);
+      });
+      if (overdue.length > 8) {
+        const more = document.createElement("p");
+        more.className = "text-[11px] text-amber-800 font-medium";
+        more.textContent = `+ ${overdue.length - 8} more overdue tasks in All Tasks.`;
+        listEl.appendChild(more);
+      }
+    }
+
     function renderTodayView() {
       const picker = document.getElementById("todayDatePicker");
       picker.value = state.selectedDate;
+      renderTestReminderBanner();
+      renderOverdueSection();
 
       const schools = [...new Set(state.tasks.map(x => x.school))].sort();
       const pillsEl = document.getElementById("todaySchoolPills");
@@ -1151,6 +1364,13 @@ function jsonOut(obj) {
         updateSyncBadge();
         showToast("Disconnected from Google Sheet.", "info");
       });
+      document.getElementById("btnSyncQueue").addEventListener("click", flushSyncQueue);
+      window.addEventListener("online", () => {
+        updateSyncBadge();
+        flushSyncQueue();
+      });
+      window.addEventListener("offline", updateSyncBadge);
+
       document.getElementById("btnCopyAppsScript").addEventListener("click", () => {
         const text = document.getElementById("appsScriptCode").textContent;
         if (navigator.clipboard && navigator.clipboard.writeText) {
