@@ -113,8 +113,9 @@
         </button>
       </div>
 
-      <!-- Today's Progress Hero Card (Circular Ring + 3 Stat Rows) -->
-      <div class="glass-hero rounded-3xl p-5 flex items-center justify-between gap-4">
+      <!-- Today's Progress Hero Card (Circular Ring + Stat Rows + STD-wise Breakdown) -->
+      <div class="glass-hero rounded-3xl p-5 space-y-4">
+        <div class="flex items-center justify-between gap-4">
         <div class="space-y-2">
           <p class="text-sm font-bold text-slate-800" data-i18n="todayProgressTitle">Today's Progress</p>
           <div class="relative w-24 h-24 sm:w-28 sm:h-28 flex items-center justify-center">
@@ -163,8 +164,25 @@
             </div>
             <div>
               <p id="kpiStudents" class="text-sm font-extrabold text-slate-900 leading-none">0</p>
-              <p id="kpiStudentsLabel" class="text-[11px] text-slate-500 mt-0.5" data-i18n="kpiStudents">Students Reached</p>
+              <p id="kpiStudentsLabel" class="text-[11px] text-slate-500 mt-0.5" data-i18n="kpiStudents">Students Today</p>
             </div>
+          </div>
+        </div>
+        </div>
+
+        <!-- STD-wise Students Present for Selected Day -->
+        <div id="todayStdBreakdown" class="grid grid-cols-3 gap-2 pt-3 border-t border-white/70">
+          <div class="bg-white/75 rounded-2xl px-3 py-2 text-center shadow-sm">
+            <p class="text-[10px] font-bold text-slate-500 uppercase tracking-wide">STD 6</p>
+            <p id="std6Count" class="text-sm font-extrabold text-sky-700 mt-0.5">0</p>
+          </div>
+          <div class="bg-white/75 rounded-2xl px-3 py-2 text-center shadow-sm">
+            <p class="text-[10px] font-bold text-slate-500 uppercase tracking-wide">STD 7</p>
+            <p id="std7Count" class="text-sm font-extrabold text-[#6344f5] mt-0.5">0</p>
+          </div>
+          <div class="bg-white/75 rounded-2xl px-3 py-2 text-center shadow-sm">
+            <p class="text-[10px] font-bold text-slate-500 uppercase tracking-wide">STD 8</p>
+            <p id="std8Count" class="text-sm font-extrabold text-emerald-700 mt-0.5">0</p>
           </div>
         </div>
       </div>
@@ -603,7 +621,7 @@ function jsonOut(obj) {
         rescheduleBtn: "Reschedule +7d",
         deleteTitle: "Delete Task?",
         deleteBtn: "Delete",
-        kpiStudents: "Students Reached",
+        kpiStudents: "Students Today",
         studentsPromptTitle: "How many students present?",
         saveStudentsBtn: "Save & Complete",
         skipBtn: "Skip"
@@ -653,7 +671,7 @@ function jsonOut(obj) {
         rescheduleBtn: "+7 દિવસ ખસેડો",
         deleteTitle: "કાર્ય કાઢી નાખવું છે?",
         deleteBtn: "કાઢી નાખો",
-        kpiStudents: "કુલ વિદ્યાર્થીઓ",
+        kpiStudents: "આજના વિદ્યાર્થીઓ",
         studentsPromptTitle: "કેટલા વિદ્યાર્થીઓ હાજર હતા?",
         saveStudentsBtn: "સાચવો અને પૂર્ણ કરો",
         skipBtn: "છોડો"
@@ -1029,21 +1047,32 @@ function jsonOut(obj) {
       document.getElementById("kpiCompleted").textContent = completed;
       document.getElementById("kpiSchools").textContent = schools;
 
-      // Students Reached stat
+      // Current day's students only + STD-wise breakdown
       const dayTasks = state.tasks.filter(x => x.date === state.selectedDate);
-      const dayStudentsSum = dayTasks.reduce((sum, x) => sum + (Number(x.students) > 0 ? Number(x.students) : 0), 0);
-      const allStudentsSum = state.tasks.reduce((sum, x) => sum + (Number(x.students) > 0 ? Number(x.students) : 0), 0);
+      const stdTotals = { "STD 6": 0, "STD 7": 0, "STD 8": 0 };
+      let dayStudentsSum = 0;
+      dayTasks.forEach(x => {
+        const count = Number(x.students) > 0 ? Number(x.students) : 0;
+        if (count > 0) {
+          dayStudentsSum += count;
+          const std = parseMeta(x.notes).std;
+          if (std && stdTotals[std] !== undefined) {
+            stdTotals[std] += count;
+          }
+        }
+      });
       const stuEl = document.getElementById("kpiStudents");
       const stuLbl = document.getElementById("kpiStudentsLabel");
       if (stuEl) {
-        if (dayStudentsSum > 0) {
-          stuEl.textContent = dayStudentsSum;
-          stuLbl.textContent = state.lang === "gu" ? "આજના વિદ્યાર્થીઓ" : "Students Today";
-        } else {
-          stuEl.textContent = allStudentsSum;
-          stuLbl.textContent = t("kpiStudents");
-        }
+        stuEl.textContent = dayStudentsSum;
+        stuLbl.textContent = t("kpiStudents");
       }
+      const s6 = document.getElementById("std6Count");
+      const s7 = document.getElementById("std7Count");
+      const s8 = document.getElementById("std8Count");
+      if (s6) s6.textContent = stdTotals["STD 6"];
+      if (s7) s7.textContent = stdTotals["STD 7"];
+      if (s8) s8.textContent = stdTotals["STD 8"];
 
       // Update circular ring based on selected date if it has tasks, otherwise overall
       const baseList = dayTasks.length > 0 ? dayTasks : state.tasks;
