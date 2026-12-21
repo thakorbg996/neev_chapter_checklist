@@ -156,6 +156,16 @@
               <p class="text-[11px] text-slate-500 mt-0.5" data-i18n="kpiPending">Pending</p>
             </div>
           </div>
+
+          <div class="flex items-center gap-3">
+            <div class="w-8 h-8 rounded-xl bg-white/80 flex items-center justify-center text-sky-600 font-bold text-xs shadow-sm">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+            </div>
+            <div>
+              <p id="kpiStudents" class="text-sm font-extrabold text-slate-900 leading-none">0</p>
+              <p id="kpiStudentsLabel" class="text-[11px] text-slate-500 mt-0.5" data-i18n="kpiStudents">Students Reached</p>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -348,9 +358,10 @@
         <pre id="appsScriptCode" class="bg-slate-900 text-slate-100 rounded-2xl p-3.5 text-[11px] overflow-x-auto leading-relaxed max-h-52">function doGet() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName('Schedule') || ss.getSheets()[0];
+  ensureHeaders(sheet);
   var lastRow = sheet.getLastRow();
   if (lastRow &lt; 8) return jsonOut({ ok: true, tasks: [] });
-  var data = sheet.getRange(8, 1, lastRow - 7, 9).getValues();
+  var data = sheet.getRange(8, 1, lastRow - 7, 10).getValues();
   var tasks = [];
   for (var i = 0; i &lt; data.length; i++) {
     var r = data[i];
@@ -368,7 +379,8 @@
       type: String(r[5] || '').trim(),
       status: String(r[6] || 'Pending').trim(),
       notes: String(r[7] || '').trim(),
-      feedback: String(r[8] || '').trim()
+      feedback: String(r[8] || '').trim(),
+      students: r[9] !== '' &amp;&amp; r[9] !== null &amp;&amp; r[9] !== undefined ? Number(r[9]) : ''
     });
   }
   return jsonOut({ ok: true, tasks: tasks });
@@ -378,27 +390,24 @@ function doPost(e) {
   var body = JSON.parse(e.postData.contents);
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName('Schedule') || ss.getSheets()[0];
-  if (!sheet.getRange('I7').getValue()) {
-    sheet.getRange('I7').setValue('Feedback / Reason');
-  }
+  ensureHeaders(sheet);
   if (body.action === 'updateTask') {
     var row = Number(body.row);
     if (body.date !== undefined) sheet.getRange(row, 1).setValue(body.date);
     if (body.day !== undefined) sheet.getRange(row, 2).setValue(body.day);
     if (body.status !== undefined) sheet.getRange(row, 7).setValue(body.status);
     if (body.feedback !== undefined) sheet.getRange(row, 9).setValue(body.feedback);
+    if (body.students !== undefined) sheet.getRange(row, 10).setValue(body.students === '' ? '' : Number(body.students));
     return jsonOut({ ok: true, row: row });
   }
   if (body.action === 'addTask') {
     var t = body.task;
-    sheet.appendRow([t.date, t.day, t.school, t.subject, t.chapter, t.type, t.status || 'Pending', t.notes || '', t.feedback || '']);
+    sheet.appendRow([t.date, t.day, t.school, t.subject, t.chapter, t.type, t.status || 'Pending', t.notes || '', t.feedback || '', t.students !== undefined &amp;&amp; t.students !== '' ? Number(t.students) : '']);
     return jsonOut({ ok: true, row: sheet.getLastRow() });
   }
   if (body.action === 'deleteTask') {
     var delRow = Number(body.row);
-    if (delRow &gt;= 8 &amp;&amp; delRow &lt;= sheet.getLastRow()) {
-      sheet.deleteRow(delRow);
-    }
+    if (delRow &gt;= 8 &amp;&amp; delRow &lt;= sheet.getLastRow()) sheet.deleteRow(delRow);
     return jsonOut({ ok: true, row: delRow });
   }
   if (body.action === 'bulkSync') {
@@ -410,10 +419,16 @@ function doPost(e) {
       if (u.day !== undefined) sheet.getRange(r, 2).setValue(u.day);
       if (u.status !== undefined) sheet.getRange(r, 7).setValue(u.status);
       if (u.feedback !== undefined) sheet.getRange(r, 9).setValue(u.feedback);
+      if (u.students !== undefined) sheet.getRange(r, 10).setValue(u.students === '' ? '' : Number(u.students));
     }
     return jsonOut({ ok: true, count: updates.length });
   }
   return jsonOut({ ok: false, error: 'Unknown action' });
+}
+
+function ensureHeaders(sheet) {
+  if (!sheet.getRange('I7').getValue()) sheet.getRange('I7').setValue('Feedback / Reason');
+  if (!sheet.getRange('J7').getValue()) sheet.getRange('J7').setValue('Students Present');
 }
 
 function jsonOut(obj) {
@@ -508,6 +523,37 @@ function jsonOut(obj) {
     </div>
   </div>
 
+  <!-- MODAL: AUTO-PROMPT STUDENTS PRESENT -->
+  <div id="studentsModal" class="hidden fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+    <div class="glass-hero rounded-3xl max-w-sm w-full shadow-2xl p-6 space-y-5 text-center">
+      <div class="space-y-1">
+        <div class="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-br from-[#7c5cff] to-[#6344f5] text-white flex items-center justify-center shadow-md">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+        </div>
+        <h2 class="text-lg font-extrabold text-slate-900 pt-1" data-i18n="studentsPromptTitle">Students Present</h2>
+        <p id="studentsPromptSubtitle" class="text-xs text-slate-600 line-clamp-2"></p>
+      </div>
+
+      <div class="flex items-center justify-center gap-3">
+        <button id="btnStudentMinus" type="button" class="w-12 h-12 rounded-full glass-card text-xl font-extrabold text-slate-800 hover:bg-white shadow-sm cursor-pointer">&minus;</button>
+        <input id="studentsCountInput" type="number" min="0" max="500" inputmode="numeric" placeholder="0" class="w-28 h-14 text-center text-2xl font-extrabold text-[#6344f5] rounded-2xl bg-white/95 border border-purple-200 shadow-inner focus:outline-none focus:ring-2 focus:ring-[#7c5cff]" />
+        <button id="btnStudentPlus" type="button" class="w-12 h-12 rounded-full glass-card text-xl font-extrabold text-slate-800 hover:bg-white shadow-sm cursor-pointer">+</button>
+      </div>
+
+      <p id="studentsSuggestionHint" class="text-[11px] font-medium text-slate-500 hidden"></p>
+
+      <div class="flex flex-col gap-2">
+        <button id="btnSaveStudentsComplete" type="button" class="w-full py-3 rounded-full bg-gradient-to-r from-[#7c5cff] to-[#6344f5] text-white text-sm font-bold shadow-lg shadow-purple-500/30 hover:opacity-95 transition cursor-pointer" data-i18n="saveStudentsBtn">
+          Save &amp; Complete
+        </button>
+        <div class="flex gap-2">
+          <button id="btnSkipStudents" type="button" class="flex-1 py-2.5 rounded-full bg-white/90 border border-slate-200 text-xs font-bold text-slate-700 hover:bg-white cursor-pointer" data-i18n="skipBtn">Skip</button>
+          <button id="btnCancelStudents" type="button" class="flex-1 py-2.5 rounded-full bg-white/60 border border-slate-200/80 text-xs font-bold text-slate-500 hover:bg-white cursor-pointer" data-i18n="cancel">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     const INITIAL_TASKS = [{"row": 8, "date": "2026-12-09", "day": "Monday", "school": "Shahpur Primary School", "subject": "Mathematics", "chapter": "xfgv", "type": "Test", "status": "Pending", "notes": "STD 8 | Week 20 (Assessment)", "feedback": ""}, {"row": 9, "date": "2026-12-14", "day": "Monday", "school": "Shahpur Primary School", "subject": "Mathematics", "chapter": "7. Comparing Quantities (રાશિયોની તુલના)", "type": "Test", "status": "Pending", "notes": "STD 8 | Week 20 (Assessment)", "feedback": ""}, {"row": 10, "date": "2026-12-15", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Mathematics", "chapter": "6. Perimeter and Area (પરિમિતિ અને ક્ષેત્રફળ)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 20", "feedback": ""}, {"row": 11, "date": "2026-12-15", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Mathematics", "chapter": "7. Comparing Quantities (રાશિયોની તુલના)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 20", "feedback": ""}, {"row": 12, "date": "2026-12-16", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Mathematics", "chapter": "6. Perimeter and Area (પરિમિતિ અને ક્ષેત્રફળ)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 20", "feedback": ""}, {"row": 13, "date": "2026-12-16", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Mathematics", "chapter": "7. Comparing Quantities (રાશિયોની તુલના)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 20", "feedback": ""}, {"row": 14, "date": "2026-12-16", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Mathematics", "chapter": "7. Comparing Quantities (રાશિયોની તુલના)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 20", "feedback": ""}, {"row": 15, "date": "2026-12-17", "day": "Thursday", "school": "Borij Primary School", "subject": "Mathematics", "chapter": "6. Perimeter and Area (પરિમિતિ અને ક્ષેત્રફળ)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 20", "feedback": ""}, {"row": 16, "date": "2026-12-17", "day": "Thursday", "school": "Borij Primary School", "subject": "Mathematics", "chapter": "7. Comparing Quantities (રાશિયોની તુલના)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 20", "feedback": ""}, {"row": 17, "date": "2026-12-17", "day": "Thursday", "school": "Borij Primary School", "subject": "Mathematics", "chapter": "7. Comparing Quantities (રાશિયોની તુલના)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 20", "feedback": ""}, {"row": 18, "date": "2026-12-18", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Mathematics", "chapter": "6. Perimeter and Area (પરિમિતિ અને ક્ષેત્રફળ)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 20", "feedback": ""}, {"row": 19, "date": "2026-12-18", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Mathematics", "chapter": "7. Comparing Quantities (રાશિયોની તુલના)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 20", "feedback": ""}, {"row": 20, "date": "2026-12-18", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Mathematics", "chapter": "7. Comparing Quantities (રાશિયોની તુલના)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 20", "feedback": ""}, {"row": 21, "date": "2026-12-21", "day": "Monday", "school": "Shahpur Primary School", "subject": "Science", "chapter": "7. Reaching the Age of Adolescence (કિશોરાવસ્થા તરફ)", "type": "Test", "status": "Pending", "notes": "STD 8 | Week 21 (Assessment)", "feedback": ""}, {"row": 22, "date": "2026-12-22", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Science", "chapter": "7. Temperature and its Measurement (તાપમાન અને તેનું માપન)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 21", "feedback": ""}, {"row": 23, "date": "2026-12-22", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Science", "chapter": "7. Transportation in Animals and Plants (પ્રાણીઓમાં અને વનસ્પતિમાં વહન)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 21", "feedback": ""}, {"row": 24, "date": "2026-12-23", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Science", "chapter": "7. Temperature and its Measurement (તાપમાન અને તેનું માપન)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 21", "feedback": ""}, {"row": 25, "date": "2026-12-23", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Science", "chapter": "7. Transportation in Animals and Plants (પ્રાણીઓમાં અને વનસ્પતિમાં વહન)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 21", "feedback": ""}, {"row": 26, "date": "2026-12-23", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Science", "chapter": "7. Reaching the Age of Adolescence (કિશોરાવસ્થા તરફ)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 21", "feedback": ""}, {"row": 27, "date": "2026-12-24", "day": "Thursday", "school": "Borij Primary School", "subject": "Science", "chapter": "7. Temperature and its Measurement (તાપમાન અને તેનું માપન)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 21", "feedback": ""}, {"row": 28, "date": "2026-12-24", "day": "Thursday", "school": "Borij Primary School", "subject": "Science", "chapter": "7. Transportation in Animals and Plants (પ્રાણીઓમાં અને વનસ્પતિમાં વહન)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 21", "feedback": ""}, {"row": 29, "date": "2026-12-24", "day": "Thursday", "school": "Borij Primary School", "subject": "Science", "chapter": "7. Reaching the Age of Adolescence (કિશોરાવસ્થા તરફ)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 21", "feedback": ""}, {"row": 30, "date": "2026-12-25", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Science", "chapter": "7. Temperature and its Measurement (તાપમાન અને તેનું માપન)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 21", "feedback": ""}, {"row": 31, "date": "2026-12-25", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Science", "chapter": "7. Transportation in Animals and Plants (પ્રાણીઓમાં અને વનસ્પતિમાં વહન)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 21", "feedback": ""}, {"row": 32, "date": "2026-12-25", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Science", "chapter": "7. Reaching the Age of Adolescence (કિશોરાવસ્થા તરફ)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 21", "feedback": ""}, {"row": 33, "date": "2026-12-28", "day": "Monday", "school": "Shahpur Primary School", "subject": "English", "chapter": "1. I Will Be That", "type": "Test", "status": "Pending", "notes": "STD 8 | Week 22 (Assessment)", "feedback": ""}, {"row": 34, "date": "2026-12-29", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "English", "chapter": "6. Unity in Diversity", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 22", "feedback": ""}, {"row": 35, "date": "2026-12-29", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "English", "chapter": "6. Value the Values", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 22", "feedback": ""}, {"row": 36, "date": "2026-12-30", "day": "Wednesday", "school": "Palaj Primary School", "subject": "English", "chapter": "6. Unity in Diversity", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 22", "feedback": ""}, {"row": 37, "date": "2026-12-30", "day": "Wednesday", "school": "Palaj Primary School", "subject": "English", "chapter": "6. Value the Values", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 22", "feedback": ""}, {"row": 38, "date": "2026-12-30", "day": "Wednesday", "school": "Palaj Primary School", "subject": "English", "chapter": "1. I Will Be That", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 22", "feedback": ""}, {"row": 39, "date": "2026-12-31", "day": "Thursday", "school": "Borij Primary School", "subject": "English", "chapter": "6. Unity in Diversity", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 22", "feedback": ""}, {"row": 40, "date": "2026-12-31", "day": "Thursday", "school": "Borij Primary School", "subject": "English", "chapter": "6. Value the Values", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 22", "feedback": ""}, {"row": 41, "date": "2026-12-31", "day": "Thursday", "school": "Borij Primary School", "subject": "English", "chapter": "1. I Will Be That", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 22", "feedback": ""}, {"row": 42, "date": "2027-01-01", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "English", "chapter": "6. Unity in Diversity", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 22", "feedback": ""}, {"row": 43, "date": "2027-01-01", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "English", "chapter": "6. Value the Values", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 22", "feedback": ""}, {"row": 44, "date": "2027-01-01", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "English", "chapter": "1. I Will Be That", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 22", "feedback": ""}, {"row": 45, "date": "2027-01-04", "day": "Monday", "school": "Shahpur Primary School", "subject": "Mathematics", "chapter": "8. Algebraic Expressions and Identities (બૈજીક પદાવલિઓ અને નિત્યસમ)", "type": "Test", "status": "Pending", "notes": "STD 8 | Week 23 (Assessment)", "feedback": ""}, {"row": 46, "date": "2027-01-05", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Mathematics", "chapter": "7. Fractions (અપૂર્ણાંક)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 23", "feedback": ""}, {"row": 47, "date": "2027-01-05", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Mathematics", "chapter": "8. Rational Numbers (સંમેય સંખ્યાઓ)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 23", "feedback": ""}, {"row": 48, "date": "2027-01-06", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Mathematics", "chapter": "7. Fractions (અપૂર્ણાંક)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 23", "feedback": ""}, {"row": 49, "date": "2027-01-06", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Mathematics", "chapter": "8. Rational Numbers (સંમેય સંખ્યાઓ)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 23", "feedback": ""}, {"row": 50, "date": "2027-01-06", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Mathematics", "chapter": "8. Algebraic Expressions and Identities (બૈજીક પદાવલિઓ અને નિત્યસમ)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 23", "feedback": ""}, {"row": 51, "date": "2027-01-07", "day": "Thursday", "school": "Borij Primary School", "subject": "Mathematics", "chapter": "7. Fractions (અપૂર્ણાંક)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 23", "feedback": ""}, {"row": 52, "date": "2027-01-07", "day": "Thursday", "school": "Borij Primary School", "subject": "Mathematics", "chapter": "8. Rational Numbers (સંમેય સંખ્યાઓ)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 23", "feedback": ""}, {"row": 53, "date": "2027-01-07", "day": "Thursday", "school": "Borij Primary School", "subject": "Mathematics", "chapter": "8. Algebraic Expressions and Identities (બૈજીક પદાવલિઓ અને નિત્યસમ)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 23", "feedback": ""}, {"row": 54, "date": "2027-01-08", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Mathematics", "chapter": "7. Fractions (અપૂર્ણાંક)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 23", "feedback": ""}, {"row": 55, "date": "2027-01-08", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Mathematics", "chapter": "8. Rational Numbers (સંમેય સંખ્યાઓ)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 23", "feedback": ""}, {"row": 56, "date": "2027-01-08", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Mathematics", "chapter": "8. Algebraic Expressions and Identities (બૈજીક પદાવલિઓ અને નિત્યસમ)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 23", "feedback": ""}, {"row": 57, "date": "2027-01-11", "day": "Monday", "school": "Shahpur Primary School", "subject": "Science", "chapter": "8. Force and Pressure (બળ અને દબાણ)", "type": "Test", "status": "Pending", "notes": "STD 8 | Week 24 (Assessment)", "feedback": ""}, {"row": 58, "date": "2027-01-12", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Science", "chapter": "8. A Journey through States of Water (પાણીની વિવિધ અવસ્થાઓની યાત્રા)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 24", "feedback": ""}, {"row": 59, "date": "2027-01-12", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Science", "chapter": "8. Reproduction in Plants (વનસ્પતિમાં પ્રજનન)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 24", "feedback": ""}, {"row": 60, "date": "2027-01-13", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Science", "chapter": "8. A Journey through States of Water (પાણીની વિવિધ અવસ્થાઓની યાત્રા)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 24", "feedback": ""}, {"row": 61, "date": "2027-01-13", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Science", "chapter": "8. Reproduction in Plants (વનસ્પતિમાં પ્રજનન)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 24", "feedback": ""}, {"row": 62, "date": "2027-01-13", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Science", "chapter": "8. Force and Pressure (બળ અને દબાણ)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 24", "feedback": ""}, {"row": 63, "date": "2027-01-14", "day": "Thursday", "school": "Borij Primary School", "subject": "Science", "chapter": "8. A Journey through States of Water (પાણીની વિવિધ અવસ્થાઓની યાત્રા)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 24", "feedback": ""}, {"row": 64, "date": "2027-01-14", "day": "Thursday", "school": "Borij Primary School", "subject": "Science", "chapter": "8. Reproduction in Plants (વનસ્પતિમાં પ્રજનન)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 24", "feedback": ""}, {"row": 65, "date": "2027-01-14", "day": "Thursday", "school": "Borij Primary School", "subject": "Science", "chapter": "8. Force and Pressure (બળ અને દબાણ)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 24", "feedback": ""}, {"row": 66, "date": "2027-01-15", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Science", "chapter": "8. A Journey through States of Water (પાણીની વિવિધ અવસ્થાઓની યાત્રા)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 24", "feedback": ""}, {"row": 67, "date": "2027-01-15", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Science", "chapter": "8. Reproduction in Plants (વનસ્પતિમાં પ્રજનન)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 24", "feedback": ""}, {"row": 68, "date": "2027-01-15", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Science", "chapter": "8. Force and Pressure (બળ અને દબાણ)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 24", "feedback": ""}, {"row": 69, "date": "2027-01-18", "day": "Monday", "school": "Shahpur Primary School", "subject": "English", "chapter": "2. You Love English, Don'y You ?", "type": "Test", "status": "Pending", "notes": "STD 8 | Week 25 (Assessment)", "feedback": ""}, {"row": 70, "date": "2027-01-19", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "English", "chapter": "7. Be a Champion", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 25", "feedback": ""}, {"row": 71, "date": "2027-01-19", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "English", "chapter": "7. Teamwork", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 25", "feedback": ""}, {"row": 72, "date": "2027-01-20", "day": "Wednesday", "school": "Palaj Primary School", "subject": "English", "chapter": "7. Be a Champion", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 25", "feedback": ""}, {"row": 73, "date": "2027-01-20", "day": "Wednesday", "school": "Palaj Primary School", "subject": "English", "chapter": "7. Teamwork", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 25", "feedback": ""}, {"row": 74, "date": "2027-01-20", "day": "Wednesday", "school": "Palaj Primary School", "subject": "English", "chapter": "2. You Love English, Don'y You ?", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 25", "feedback": ""}, {"row": 75, "date": "2027-01-21", "day": "Thursday", "school": "Borij Primary School", "subject": "English", "chapter": "7. Be a Champion", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 25", "feedback": ""}, {"row": 76, "date": "2027-01-21", "day": "Thursday", "school": "Borij Primary School", "subject": "English", "chapter": "7. Teamwork", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 25", "feedback": ""}, {"row": 77, "date": "2027-01-21", "day": "Thursday", "school": "Borij Primary School", "subject": "English", "chapter": "2. You Love English, Don'y You ?", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 25", "feedback": ""}, {"row": 78, "date": "2027-01-22", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "English", "chapter": "7. Be a Champion", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 25", "feedback": ""}, {"row": 79, "date": "2027-01-22", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "English", "chapter": "7. Teamwork", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 25", "feedback": ""}, {"row": 80, "date": "2027-01-22", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "English", "chapter": "2. You Love English, Don'y You ?", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 25", "feedback": ""}, {"row": 81, "date": "2027-01-25", "day": "Monday", "school": "Shahpur Primary School", "subject": "Mathematics", "chapter": "9. Mensuration (માપન)", "type": "Test", "status": "Pending", "notes": "STD 8 | Week 26 (Assessment)", "feedback": ""}, {"row": 82, "date": "2027-01-26", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Mathematics", "chapter": "8. Playing with Shapes / Constructions (રચનાઓ સાથે રમત)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 26", "feedback": ""}, {"row": 83, "date": "2027-01-26", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Mathematics", "chapter": "9. Perimeter and Area (પરિમિતિ અને ક્ષેત્રફળ)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 26", "feedback": ""}, {"row": 84, "date": "2027-01-27", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Mathematics", "chapter": "8. Playing with Shapes / Constructions (રચનાઓ સાથે રમત)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 26", "feedback": ""}, {"row": 85, "date": "2027-01-27", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Mathematics", "chapter": "9. Perimeter and Area (પરિમિતિ અને ક્ષેત્રફળ)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 26", "feedback": ""}, {"row": 86, "date": "2027-01-27", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Mathematics", "chapter": "9. Mensuration (માપન)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 26", "feedback": ""}, {"row": 87, "date": "2027-01-28", "day": "Thursday", "school": "Borij Primary School", "subject": "Mathematics", "chapter": "8. Playing with Shapes / Constructions (રચનાઓ સાથે રમત)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 26", "feedback": ""}, {"row": 88, "date": "2027-01-28", "day": "Thursday", "school": "Borij Primary School", "subject": "Mathematics", "chapter": "9. Perimeter and Area (પરિમિતિ અને ક્ષેત્રફળ)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 26", "feedback": ""}, {"row": 89, "date": "2027-01-28", "day": "Thursday", "school": "Borij Primary School", "subject": "Mathematics", "chapter": "9. Mensuration (માપન)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 26", "feedback": ""}, {"row": 90, "date": "2027-01-29", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Mathematics", "chapter": "8. Playing with Shapes / Constructions (રચનાઓ સાથે રમત)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 26", "feedback": ""}, {"row": 91, "date": "2027-01-29", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Mathematics", "chapter": "9. Perimeter and Area (પરિમિતિ અને ક્ષેત્રફળ)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 26", "feedback": ""}, {"row": 92, "date": "2027-01-29", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Mathematics", "chapter": "9. Mensuration (માપન)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 26", "feedback": ""}, {"row": 93, "date": "2027-02-01", "day": "Monday", "school": "Shahpur Primary School", "subject": "Science", "chapter": "9. Friction (ઘર્ષણ)", "type": "Test", "status": "Pending", "notes": "STD 8 | Week 27 (Assessment)", "feedback": ""}, {"row": 94, "date": "2027-02-02", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Science", "chapter": "9. Methods of Separation in Everyday Life (રોજિંદા જીવનમાં અલગીકરણની પદ્ધતિઓ)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 27", "feedback": ""}, {"row": 95, "date": "2027-02-02", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Science", "chapter": "9. Motion and Time (ગતિ અને સમય)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 27", "feedback": ""}, {"row": 96, "date": "2027-02-03", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Science", "chapter": "9. Methods of Separation in Everyday Life (રોજિંદા જીવનમાં અલગીકરણની પદ્ધતિઓ)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 27", "feedback": ""}, {"row": 97, "date": "2027-02-03", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Science", "chapter": "9. Motion and Time (ગતિ અને સમય)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 27", "feedback": ""}, {"row": 98, "date": "2027-02-03", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Science", "chapter": "9. Friction (ઘર્ષણ)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 27", "feedback": ""}, {"row": 99, "date": "2027-02-04", "day": "Thursday", "school": "Borij Primary School", "subject": "Science", "chapter": "9. Methods of Separation in Everyday Life (રોજિંદા જીવનમાં અલગીકરણની પદ્ધતિઓ)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 27", "feedback": ""}, {"row": 100, "date": "2027-02-04", "day": "Thursday", "school": "Borij Primary School", "subject": "Science", "chapter": "9. Motion and Time (ગતિ અને સમય)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 27", "feedback": ""}, {"row": 101, "date": "2027-02-04", "day": "Thursday", "school": "Borij Primary School", "subject": "Science", "chapter": "9. Friction (ઘર્ષણ)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 27", "feedback": ""}, {"row": 102, "date": "2027-02-05", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Science", "chapter": "9. Methods of Separation in Everyday Life (રોજિંદા જીવનમાં અલગીકરણની પદ્ધતિઓ)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 27", "feedback": ""}, {"row": 103, "date": "2027-02-05", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Science", "chapter": "9. Motion and Time (ગતિ અને સમય)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 27", "feedback": ""}, {"row": 104, "date": "2027-02-05", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Science", "chapter": "9. Friction (ઘર્ષણ)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 27", "feedback": ""}, {"row": 105, "date": "2027-02-08", "day": "Monday", "school": "Shahpur Primary School", "subject": "English", "chapter": "3. Ah! Oh! Ouch!..", "type": "Test", "status": "Pending", "notes": "STD 8 | Week 28 (Assessment)", "feedback": ""}, {"row": 106, "date": "2027-02-09", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "English", "chapter": "8. I am Capable", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 28", "feedback": ""}, {"row": 107, "date": "2027-02-09", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "English", "chapter": "8. Express Yourself", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 28", "feedback": ""}, {"row": 108, "date": "2027-02-10", "day": "Wednesday", "school": "Palaj Primary School", "subject": "English", "chapter": "8. I am Capable", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 28", "feedback": ""}, {"row": 109, "date": "2027-02-10", "day": "Wednesday", "school": "Palaj Primary School", "subject": "English", "chapter": "8. Express Yourself", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 28", "feedback": ""}, {"row": 110, "date": "2027-02-10", "day": "Wednesday", "school": "Palaj Primary School", "subject": "English", "chapter": "3. Ah! Oh! Ouch!..", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 28", "feedback": ""}, {"row": 111, "date": "2027-02-11", "day": "Thursday", "school": "Borij Primary School", "subject": "English", "chapter": "8. I am Capable", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 28", "feedback": ""}, {"row": 112, "date": "2027-02-11", "day": "Thursday", "school": "Borij Primary School", "subject": "English", "chapter": "8. Express Yourself", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 28", "feedback": ""}, {"row": 113, "date": "2027-02-11", "day": "Thursday", "school": "Borij Primary School", "subject": "English", "chapter": "3. Ah! Oh! Ouch!..", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 28", "feedback": ""}, {"row": 114, "date": "2027-02-12", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "English", "chapter": "8. I am Capable", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 28", "feedback": ""}, {"row": 115, "date": "2027-02-12", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "English", "chapter": "8. Express Yourself", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 28", "feedback": ""}, {"row": 116, "date": "2027-02-12", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "English", "chapter": "3. Ah! Oh! Ouch!..", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 28", "feedback": ""}, {"row": 117, "date": "2027-02-15", "day": "Monday", "school": "Shahpur Primary School", "subject": "Mathematics", "chapter": "10. Exponents and Powers (ઘાત અને ઘાતાંક)", "type": "Test", "status": "Pending", "notes": "STD 8 | Week 29 (Assessment)", "feedback": ""}, {"row": 118, "date": "2027-02-16", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Mathematics", "chapter": "9. Symmetry (સંમિતિ)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 29", "feedback": ""}, {"row": 119, "date": "2027-02-16", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Mathematics", "chapter": "10. Algebraic Expressions (બીજગણિતીય પદાવલી)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 29", "feedback": ""}, {"row": 120, "date": "2027-02-17", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Mathematics", "chapter": "9. Symmetry (સંમિતિ)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 29", "feedback": ""}, {"row": 121, "date": "2027-02-17", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Mathematics", "chapter": "10. Algebraic Expressions (બીજગણિતીય પદાવલી)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 29", "feedback": ""}, {"row": 122, "date": "2027-02-17", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Mathematics", "chapter": "10. Exponents and Powers (ઘાત અને ઘાતાંક)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 29", "feedback": ""}, {"row": 123, "date": "2027-02-18", "day": "Thursday", "school": "Borij Primary School", "subject": "Mathematics", "chapter": "9. Symmetry (સંમિતિ)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 29", "feedback": ""}, {"row": 124, "date": "2027-02-18", "day": "Thursday", "school": "Borij Primary School", "subject": "Mathematics", "chapter": "10. Algebraic Expressions (બીજગણિતીય પદાવલી)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 29", "feedback": ""}, {"row": 125, "date": "2027-02-18", "day": "Thursday", "school": "Borij Primary School", "subject": "Mathematics", "chapter": "10. Exponents and Powers (ઘાત અને ઘાતાંક)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 29", "feedback": ""}, {"row": 126, "date": "2027-02-19", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Mathematics", "chapter": "9. Symmetry (સંમિતિ)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 29", "feedback": ""}, {"row": 127, "date": "2027-02-19", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Mathematics", "chapter": "10. Algebraic Expressions (બીજગણિતીય પદાવલી)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 29", "feedback": ""}, {"row": 128, "date": "2027-02-19", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Mathematics", "chapter": "10. Exponents and Powers (ઘાત અને ઘાતાંક)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 29", "feedback": ""}, {"row": 129, "date": "2027-02-22", "day": "Monday", "school": "Shahpur Primary School", "subject": "Science", "chapter": "10. Sound (ધ્વનિ)", "type": "Test", "status": "Pending", "notes": "STD 8 | Week 30 (Assessment)", "feedback": ""}, {"row": 130, "date": "2027-02-23", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Science", "chapter": "10. Characteristics of Living Organisms (સજીવોની લાક્ષણિકતાઓ)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 30", "feedback": ""}, {"row": 131, "date": "2027-02-23", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Science", "chapter": "10. Electric Current and Its Effects (વિદ્યુતપ્રવાહ અને તેની અસરો)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 30", "feedback": ""}, {"row": 132, "date": "2027-02-24", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Science", "chapter": "10. Characteristics of Living Organisms (સજીવોની લાક્ષણિકતાઓ)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 30", "feedback": ""}, {"row": 133, "date": "2027-02-24", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Science", "chapter": "10. Electric Current and Its Effects (વિદ્યુતપ્રવાહ અને તેની અસરો)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 30", "feedback": ""}, {"row": 134, "date": "2027-02-24", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Science", "chapter": "10. Sound (ધ્વનિ)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 30", "feedback": ""}, {"row": 135, "date": "2027-02-25", "day": "Thursday", "school": "Borij Primary School", "subject": "Science", "chapter": "10. Characteristics of Living Organisms (સજીવોની લાક્ષણિકતાઓ)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 30", "feedback": ""}, {"row": 136, "date": "2027-02-25", "day": "Thursday", "school": "Borij Primary School", "subject": "Science", "chapter": "10. Electric Current and Its Effects (વિદ્યુતપ્રવાહ અને તેની અસરો)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 30", "feedback": ""}, {"row": 137, "date": "2027-02-25", "day": "Thursday", "school": "Borij Primary School", "subject": "Science", "chapter": "10. Sound (ધ્વનિ)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 30", "feedback": ""}, {"row": 138, "date": "2027-02-26", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Science", "chapter": "10. Characteristics of Living Organisms (સજીવોની લાક્ષણિકતાઓ)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 30", "feedback": ""}, {"row": 139, "date": "2027-02-26", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Science", "chapter": "10. Electric Current and Its Effects (વિદ્યુતપ્રવાહ અને તેની અસરો)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 30", "feedback": ""}, {"row": 140, "date": "2027-02-26", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Science", "chapter": "10. Sound (ધ્વનિ)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 30", "feedback": ""}, {"row": 141, "date": "2027-03-01", "day": "Monday", "school": "Shahpur Primary School", "subject": "English", "chapter": "4. Tell Me Why?", "type": "Test", "status": "Pending", "notes": "STD 8 | Week 31 (Assessment)", "feedback": ""}, {"row": 142, "date": "2027-03-02", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "English", "chapter": "9. Techno-Tour", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 31", "feedback": ""}, {"row": 143, "date": "2027-03-02", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "English", "chapter": "9. Feel It, Live It", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 31", "feedback": ""}, {"row": 144, "date": "2027-03-03", "day": "Wednesday", "school": "Palaj Primary School", "subject": "English", "chapter": "9. Techno-Tour", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 31", "feedback": ""}, {"row": 145, "date": "2027-03-03", "day": "Wednesday", "school": "Palaj Primary School", "subject": "English", "chapter": "9. Feel It, Live It", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 31", "feedback": ""}, {"row": 146, "date": "2027-03-03", "day": "Wednesday", "school": "Palaj Primary School", "subject": "English", "chapter": "4. Tell Me Why?", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 31", "feedback": ""}, {"row": 147, "date": "2027-03-04", "day": "Thursday", "school": "Borij Primary School", "subject": "English", "chapter": "9. Techno-Tour", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 31", "feedback": ""}, {"row": 148, "date": "2027-03-04", "day": "Thursday", "school": "Borij Primary School", "subject": "English", "chapter": "9. Feel It, Live It", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 31", "feedback": ""}, {"row": 149, "date": "2027-03-04", "day": "Thursday", "school": "Borij Primary School", "subject": "English", "chapter": "4. Tell Me Why?", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 31", "feedback": ""}, {"row": 150, "date": "2027-03-05", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "English", "chapter": "9. Techno-Tour", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 31", "feedback": ""}, {"row": 151, "date": "2027-03-05", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "English", "chapter": "9. Feel It, Live It", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 31", "feedback": ""}, {"row": 152, "date": "2027-03-05", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "English", "chapter": "4. Tell Me Why?", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 31", "feedback": ""}, {"row": 153, "date": "2027-03-08", "day": "Monday", "school": "Shahpur Primary School", "subject": "Mathematics", "chapter": "11. Direct and Inverse Proportions (સમપ્રમાણ અને વ્યસ્ત પ્રમાણ)", "type": "Test", "status": "Pending", "notes": "STD 8 | Week 32 (Assessment)", "feedback": ""}, {"row": 154, "date": "2027-03-09", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Mathematics", "chapter": "10. The Other Side of Zero / Integers (શૂન્યની બીજી બાજુ)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 32", "feedback": ""}, {"row": 155, "date": "2027-03-09", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Mathematics", "chapter": "11. Exponents and Powers (ઘાત અને ઘાતાંક)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 32", "feedback": ""}, {"row": 156, "date": "2027-03-10", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Mathematics", "chapter": "10. The Other Side of Zero / Integers (શૂન્યની બીજી બાજુ)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 32", "feedback": ""}, {"row": 157, "date": "2027-03-10", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Mathematics", "chapter": "11. Exponents and Powers (ઘાત અને ઘાતાંક)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 32", "feedback": ""}, {"row": 158, "date": "2027-03-10", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Mathematics", "chapter": "11. Direct and Inverse Proportions (સમપ્રમાણ અને વ્યસ્ત પ્રમાણ)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 32", "feedback": ""}, {"row": 159, "date": "2027-03-11", "day": "Thursday", "school": "Borij Primary School", "subject": "Mathematics", "chapter": "10. The Other Side of Zero / Integers (શૂન્યની બીજી બાજુ)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 32", "feedback": ""}, {"row": 160, "date": "2027-03-11", "day": "Thursday", "school": "Borij Primary School", "subject": "Mathematics", "chapter": "11. Exponents and Powers (ઘાત અને ઘાતાંક)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 32", "feedback": ""}, {"row": 161, "date": "2027-03-11", "day": "Thursday", "school": "Borij Primary School", "subject": "Mathematics", "chapter": "11. Direct and Inverse Proportions (સમપ્રમાણ અને વ્યસ્ત પ્રમાણ)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 32", "feedback": ""}, {"row": 162, "date": "2027-03-12", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Mathematics", "chapter": "10. The Other Side of Zero / Integers (શૂન્યની બીજી બાજુ)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 32", "feedback": ""}, {"row": 163, "date": "2027-03-12", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Mathematics", "chapter": "11. Exponents and Powers (ઘાત અને ઘાતાંક)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 32", "feedback": ""}, {"row": 164, "date": "2027-03-12", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Mathematics", "chapter": "11. Direct and Inverse Proportions (સમપ્રમાણ અને વ્યસ્ત પ્રમાણ)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 32", "feedback": ""}, {"row": 165, "date": "2027-03-15", "day": "Monday", "school": "Shahpur Primary School", "subject": "Science", "chapter": "11. Chemical Effects of Electric Current (વિદ્યુત પ્રવાહની રાસાયણિક અસરો)", "type": "Test", "status": "Pending", "notes": "STD 8 | Week 33 (Assessment)", "feedback": ""}, {"row": 166, "date": "2027-03-16", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Science", "chapter": "11. Nature's Precious Treasure (કુદરતનો અમૂલ્ય ખજાનો)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 33", "feedback": ""}, {"row": 167, "date": "2027-03-16", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Science", "chapter": "11. Light (પ્રકાશ)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 33", "feedback": ""}, {"row": 168, "date": "2027-03-17", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Science", "chapter": "11. Nature's Precious Treasure (કુદરતનો અમૂલ્ય ખજાનો)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 33", "feedback": ""}, {"row": 169, "date": "2027-03-17", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Science", "chapter": "11. Light (પ્રકાશ)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 33", "feedback": ""}, {"row": 170, "date": "2027-03-17", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Science", "chapter": "11. Chemical Effects of Electric Current (વિદ્યુત પ્રવાહની રાસાયણિક અસરો)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 33", "feedback": ""}, {"row": 171, "date": "2027-03-18", "day": "Thursday", "school": "Borij Primary School", "subject": "Science", "chapter": "11. Nature's Precious Treasure (કુદરતનો અમૂલ્ય ખજાનો)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 33", "feedback": ""}, {"row": 172, "date": "2027-03-18", "day": "Thursday", "school": "Borij Primary School", "subject": "Science", "chapter": "11. Light (પ્રકાશ)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 33", "feedback": ""}, {"row": 173, "date": "2027-03-18", "day": "Thursday", "school": "Borij Primary School", "subject": "Science", "chapter": "11. Chemical Effects of Electric Current (વિદ્યુત પ્રવાહની રાસાયણિક અસરો)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 33", "feedback": ""}, {"row": 174, "date": "2027-03-19", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Science", "chapter": "11. Nature's Precious Treasure (કુદરતનો અમૂલ્ય ખજાનો)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 33", "feedback": ""}, {"row": 175, "date": "2027-03-19", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Science", "chapter": "11. Light (પ્રકાશ)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 33", "feedback": ""}, {"row": 176, "date": "2027-03-19", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Science", "chapter": "11. Chemical Effects of Electric Current (વિદ્યુત પ્રવાહની રાસાયણિક અસરો)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 33", "feedback": ""}, {"row": 177, "date": "2027-03-22", "day": "Monday", "school": "Shahpur Primary School", "subject": "English", "chapter": "5. English Plus", "type": "Test", "status": "Pending", "notes": "STD 8 | Week 34 (Assessment)", "feedback": ""}, {"row": 178, "date": "2027-03-23", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "English", "chapter": "10. School of Skills", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 34", "feedback": ""}, {"row": 179, "date": "2027-03-23", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "English", "chapter": "10. Life Skills", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 34", "feedback": ""}, {"row": 180, "date": "2027-03-24", "day": "Wednesday", "school": "Palaj Primary School", "subject": "English", "chapter": "10. School of Skills", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 34", "feedback": ""}, {"row": 181, "date": "2027-03-24", "day": "Wednesday", "school": "Palaj Primary School", "subject": "English", "chapter": "10. Life Skills", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 34", "feedback": ""}, {"row": 182, "date": "2027-03-24", "day": "Wednesday", "school": "Palaj Primary School", "subject": "English", "chapter": "5. English Plus", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 34", "feedback": ""}, {"row": 183, "date": "2027-03-25", "day": "Thursday", "school": "Borij Primary School", "subject": "English", "chapter": "10. School of Skills", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 34", "feedback": ""}, {"row": 184, "date": "2027-03-25", "day": "Thursday", "school": "Borij Primary School", "subject": "English", "chapter": "10. Life Skills", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 34", "feedback": ""}, {"row": 185, "date": "2027-03-25", "day": "Thursday", "school": "Borij Primary School", "subject": "English", "chapter": "5. English Plus", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 34", "feedback": ""}, {"row": 186, "date": "2027-03-26", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "English", "chapter": "10. School of Skills", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 34", "feedback": ""}, {"row": 187, "date": "2027-03-26", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "English", "chapter": "10. Life Skills", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 34", "feedback": ""}, {"row": 188, "date": "2027-03-26", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "English", "chapter": "5. English Plus", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 34", "feedback": ""}, {"row": 189, "date": "2027-03-29", "day": "Monday", "school": "Shahpur Primary School", "subject": "Mathematics", "chapter": "12. Factorisation (અવયવીકરણ ) Introduction to Graphs (આલેખનો પરિચય)", "type": "Test", "status": "Pending", "notes": "STD 8 | Week 35 (Assessment)", "feedback": ""}, {"row": 190, "date": "2027-03-30", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Mathematics", "chapter": "12. Symmetry (સંમિતિ)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 35", "feedback": ""}, {"row": 191, "date": "2027-03-30", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Science", "chapter": "13. Forests: Our Lifeline (જંગલો – આપણી જીવદોરી)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 35", "feedback": ""}, {"row": 192, "date": "2027-03-31", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Mathematics", "chapter": "12. Symmetry (સંમિતિ)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 35", "feedback": ""}, {"row": 193, "date": "2027-03-31", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Science", "chapter": "13. Forests: Our Lifeline (જંગલો – આપણી જીવદોરી)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 35", "feedback": ""}, {"row": 194, "date": "2027-03-31", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Mathematics", "chapter": "12. Factorisation (અવયવીકરણ ) Introduction to Graphs (આલેખનો પરિચય)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 35", "feedback": ""}, {"row": 195, "date": "2027-04-01", "day": "Thursday", "school": "Borij Primary School", "subject": "Mathematics", "chapter": "12. Symmetry (સંમિતિ)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 35", "feedback": ""}, {"row": 196, "date": "2027-04-01", "day": "Thursday", "school": "Borij Primary School", "subject": "Science", "chapter": "13. Forests: Our Lifeline (જંગલો – આપણી જીવદોરી)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 35", "feedback": ""}, {"row": 197, "date": "2027-04-01", "day": "Thursday", "school": "Borij Primary School", "subject": "Mathematics", "chapter": "12. Factorisation (અવયવીકરણ ) Introduction to Graphs (આલેખનો પરિચય)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 35", "feedback": ""}, {"row": 198, "date": "2027-04-02", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Mathematics", "chapter": "12. Symmetry (સંમિતિ)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 35", "feedback": ""}, {"row": 199, "date": "2027-04-02", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Science", "chapter": "13. Forests: Our Lifeline (જંગલો – આપણી જીવદોરી)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 35", "feedback": ""}, {"row": 200, "date": "2027-04-02", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Mathematics", "chapter": "12. Factorisation (અવયવીકરણ ) Introduction to Graphs (આલેખનો પરિચય)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 35", "feedback": ""}, {"row": 201, "date": "2027-04-05", "day": "Monday", "school": "Shahpur Primary School", "subject": "Science", "chapter": "Some Natural Phenomena (કેટલાક કુદરતી ઘટનાઓ)", "type": "Test", "status": "Pending", "notes": "STD 8 | Week 36 (Assessment)", "feedback": ""}, {"row": 202, "date": "2027-04-06", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Science", "chapter": "12. Beyond Earth (પૃથ્વીને પાર)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 36", "feedback": ""}, {"row": 203, "date": "2027-04-06", "day": "Tuesday", "school": "Shahpur Primary School", "subject": "Mathematics", "chapter": "13. Visualising Solid Shapes (ઘન આકારોનું પ્રત્યક્ષીકરણ)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 36", "feedback": ""}, {"row": 204, "date": "2027-04-07", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Science", "chapter": "12. Beyond Earth (પૃથ્વીને પાર)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 36", "feedback": ""}, {"row": 205, "date": "2027-04-07", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Mathematics", "chapter": "13. Visualising Solid Shapes (ઘન આકારોનું પ્રત્યક્ષીકરણ)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 36", "feedback": ""}, {"row": 206, "date": "2027-04-07", "day": "Wednesday", "school": "Palaj Primary School", "subject": "Science", "chapter": "Some Natural Phenomena (કેટલાક કુદરતી ઘટનાઓ)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 36", "feedback": ""}, {"row": 207, "date": "2027-04-08", "day": "Thursday", "school": "Borij Primary School", "subject": "Science", "chapter": "12. Beyond Earth (પૃથ્વીને પાર)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 36", "feedback": ""}, {"row": 208, "date": "2027-04-08", "day": "Thursday", "school": "Borij Primary School", "subject": "Mathematics", "chapter": "13. Visualising Solid Shapes (ઘન આકારોનું પ્રત્યક્ષીકરણ)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 36", "feedback": ""}, {"row": 209, "date": "2027-04-08", "day": "Thursday", "school": "Borij Primary School", "subject": "Science", "chapter": "Some Natural Phenomena (કેટલાક કુદરતી ઘટનાઓ)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 36", "feedback": ""}, {"row": 210, "date": "2027-04-09", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Science", "chapter": "12. Beyond Earth (પૃથ્વીને પાર)", "type": "Chapter", "status": "Pending", "notes": "STD 6 | Week 36", "feedback": ""}, {"row": 211, "date": "2027-04-09", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Mathematics", "chapter": "13. Visualising Solid Shapes (ઘન આકારોનું પ્રત્યક્ષીકરણ)", "type": "Chapter", "status": "Pending", "notes": "STD 7 | Week 36", "feedback": ""}, {"row": 212, "date": "2027-04-09", "day": "Friday", "school": "Otajina Chhapra Primary School", "subject": "Science", "chapter": "Some Natural Phenomena (કેટલાક કુદરતી ઘટનાઓ)", "type": "Chapter", "status": "Pending", "notes": "STD 8 | Week 36", "feedback": ""}];
 
@@ -556,7 +602,11 @@ function jsonOut(obj) {
         overdueTitle: "Overdue Tasks (Carry-Forward)",
         rescheduleBtn: "Reschedule +7d",
         deleteTitle: "Delete Task?",
-        deleteBtn: "Delete"
+        deleteBtn: "Delete",
+        kpiStudents: "Students Reached",
+        studentsPromptTitle: "How many students present?",
+        saveStudentsBtn: "Save & Complete",
+        skipBtn: "Skip"
       },
       gu: {
         heroHeadline: "આજનો દિવસ ઉપયોગી બનાવીએ",
@@ -602,7 +652,11 @@ function jsonOut(obj) {
         overdueTitle: "બાકી રહેલા અગાઉના કાર્યો",
         rescheduleBtn: "+7 દિવસ ખસેડો",
         deleteTitle: "કાર્ય કાઢી નાખવું છે?",
-        deleteBtn: "કાઢી નાખો"
+        deleteBtn: "કાઢી નાખો",
+        kpiStudents: "કુલ વિદ્યાર્થીઓ",
+        studentsPromptTitle: "કેટલા વિદ્યાર્થીઓ હાજર હતા?",
+        saveStudentsBtn: "સાચવો અને પૂર્ણ કરો",
+        skipBtn: "છોડો"
       }
     };
 
@@ -629,7 +683,9 @@ function jsonOut(obj) {
       todayStatusFilter: "",
       selectedWeek: "Week 20",
       chartInstance: null,
-      pendingDeleteTask: null
+      pendingDeleteTask: null,
+      pendingStudentTask: null,
+      studentsEditOnly: false
     };
 
     function getLocalTodayStr() {
@@ -805,7 +861,8 @@ function jsonOut(obj) {
         date: task.date,
         day: task.day,
         status: task.status,
-        feedback: task.feedback || ""
+        feedback: task.feedback || "",
+        students: task.students !== undefined && task.students !== null && task.students !== "" ? Number(task.students) : ""
       };
       if (!state.sheetUrl) return;
       if (!navigator.onLine || !task.row) {
@@ -914,7 +971,8 @@ function jsonOut(obj) {
             ...t,
             date: normalizeDateStr(t.date),
             status: t.status || "Pending",
-            feedback: t.feedback || ""
+            feedback: t.feedback || "",
+            students: t.students !== undefined && t.students !== null && t.students !== "" ? Number(t.students) : ""
           }));
           saveLocal();
           renderAll();
@@ -936,7 +994,14 @@ function jsonOut(obj) {
         showToast("Pushing updates to Google Sheet...", "info");
         const updates = state.tasks
           .filter(t => t.row)
-          .map(t => ({ row: t.row, date: t.date, day: t.day, status: t.status, feedback: t.feedback || "" }));
+          .map(t => ({
+            row: t.row,
+            date: t.date,
+            day: t.day,
+            status: t.status,
+            feedback: t.feedback || "",
+            students: t.students !== undefined && t.students !== null && t.students !== "" ? Number(t.students) : ""
+          }));
         const res = await fetch(state.sheetUrl, {
           method: "POST",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
@@ -964,8 +1029,23 @@ function jsonOut(obj) {
       document.getElementById("kpiCompleted").textContent = completed;
       document.getElementById("kpiSchools").textContent = schools;
 
-      // Update circular ring based on selected date if it has tasks, otherwise overall
+      // Students Reached stat
       const dayTasks = state.tasks.filter(x => x.date === state.selectedDate);
+      const dayStudentsSum = dayTasks.reduce((sum, x) => sum + (Number(x.students) > 0 ? Number(x.students) : 0), 0);
+      const allStudentsSum = state.tasks.reduce((sum, x) => sum + (Number(x.students) > 0 ? Number(x.students) : 0), 0);
+      const stuEl = document.getElementById("kpiStudents");
+      const stuLbl = document.getElementById("kpiStudentsLabel");
+      if (stuEl) {
+        if (dayStudentsSum > 0) {
+          stuEl.textContent = dayStudentsSum;
+          stuLbl.textContent = state.lang === "gu" ? "આજના વિદ્યાર્થીઓ" : "Students Today";
+        } else {
+          stuEl.textContent = allStudentsSum;
+          stuLbl.textContent = t("kpiStudents");
+        }
+      }
+
+      // Update circular ring based on selected date if it has tasks, otherwise overall
       const baseList = dayTasks.length > 0 ? dayTasks : state.tasks;
       const baseDone = baseList.filter(x => x.status === "Completed" || x.status === "Synced").length;
       const pct = baseList.length ? Math.round((baseDone / baseList.length) * 100) : 0;
@@ -986,6 +1066,51 @@ function jsonOut(obj) {
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
+    }
+
+    function getLastStudentCountFor(task) {
+      const meta = parseMeta(task.notes);
+      const matches = state.tasks.filter(x =>
+        x !== task &&
+        x.school === task.school &&
+        parseMeta(x.notes).std === meta.std &&
+        x.students !== undefined && x.students !== null && x.students !== "" && Number(x.students) > 0
+      );
+      if (matches.length === 0) return "";
+      matches.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+      return Number(matches[0].students);
+    }
+
+    function openStudentsPrompt(task, editOnly = false) {
+      state.pendingStudentTask = task;
+      state.studentsEditOnly = editOnly;
+      const meta = parseMeta(task.notes);
+      document.getElementById("studentsPromptSubtitle").textContent =
+        `${task.school.replace(" Primary School", "")}${meta.std ? " • " + meta.std : ""} — ${task.chapter}`;
+      const input = document.getElementById("studentsCountInput");
+      const hint = document.getElementById("studentsSuggestionHint");
+      const saveBtn = document.getElementById("btnSaveStudentsComplete");
+      const skipBtn = document.getElementById("btnSkipStudents");
+
+      if (task.students !== undefined && task.students !== null && task.students !== "") {
+        input.value = task.students;
+        hint.classList.add("hidden");
+      } else {
+        const last = getLastStudentCountFor(task);
+        input.value = last !== "" ? last : "";
+        if (last !== "") {
+          hint.textContent = `Pre-filled from last ${meta.std || "class"} count at ${task.school.replace(" Primary School", "")}`;
+          hint.classList.remove("hidden");
+        } else {
+          hint.classList.add("hidden");
+        }
+      }
+      saveBtn.textContent = editOnly
+        ? (state.lang === "gu" ? "સાચવો" : "Save Count")
+        : t("saveStudentsBtn");
+      skipBtn.classList.toggle("hidden", editOnly);
+      document.getElementById("studentsModal").classList.remove("hidden");
+      setTimeout(() => { input.focus(); input.select(); }, 80);
     }
 
     function buildTaskCard(task, showDate = false) {
@@ -1010,6 +1135,9 @@ function jsonOut(obj) {
               <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-900/5 text-slate-800">${escapeHtml(task.school.replace(" Primary School", ""))}</span>
               <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${subjectBadgeClass(task.subject)}">${escapeHtml(task.subject)}</span>
               ${meta.std ? `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700">${escapeHtml(meta.std)}</span>` : ""}
+              ${(task.students !== undefined && task.students !== null && task.students !== "")
+                ? `<button type="button" class="edit-students-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80 hover:bg-emerald-100 cursor-pointer no-print">${escapeHtml(task.students)} Students</button>`
+                : (isDone ? `<button type="button" class="edit-students-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer no-print">+ Students</button>` : "")}
               ${meta.week ? `<span class="text-[11px] font-semibold text-slate-400">${escapeHtml(meta.week)}</span>` : ""}
             </div>
 
@@ -1046,12 +1174,21 @@ function jsonOut(obj) {
         </div>
       `;
 
+      const editStuBtn = card.querySelector(".edit-students-btn");
+      if (editStuBtn) {
+        editStuBtn.addEventListener("click", () => openStudentsPrompt(task, true));
+      }
+
       card.querySelector(".toggle-status-btn").addEventListener("click", () => {
-        task.status = isDone ? "Pending" : "Completed";
-        saveLocal();
-        updateKPIs();
-        renderActiveView();
-        syncTaskToSheet(task);
+        if (!isDone) {
+          openStudentsPrompt(task, false);
+        } else {
+          task.status = "Pending";
+          saveLocal();
+          updateKPIs();
+          renderActiveView();
+          syncTaskToSheet(task);
+        }
       });
 
       card.querySelector(".delete-task-btn").addEventListener("click", () => {
@@ -1216,11 +1353,7 @@ function jsonOut(obj) {
           </div>
         `;
         row.querySelector(".overdue-done-btn").addEventListener("click", () => {
-          task.status = "Completed";
-          saveLocal();
-          updateKPIs();
-          renderTodayView();
-          syncTaskToSheet(task);
+          openStudentsPrompt(task, false);
         });
         row.querySelector(".overdue-resched-btn").addEventListener("click", () => {
           const oldDate = task.date;
@@ -1458,6 +1591,9 @@ function jsonOut(obj) {
         const done = list.filter(x => x.status === "Completed" || x.status === "Synced").length;
         const pend = list.length - done;
         const pct = list.length ? Math.round((done / list.length) * 100) : 0;
+        const stuRows = list.filter(x => x.students !== undefined && x.students !== null && x.students !== "" && Number(x.students) > 0);
+        const stuTotal = stuRows.reduce((sum, x) => sum + Number(x.students), 0);
+        const stuAvg = stuRows.length ? Math.round(stuTotal / stuRows.length) : 0;
         pendingData.push(pend);
         completedData.push(done);
 
@@ -1472,6 +1608,7 @@ function jsonOut(obj) {
           <div class="w-full bg-purple-100 rounded-full h-2.5 overflow-hidden">
             <div class="bg-gradient-to-r from-[#7c5cff] to-[#6344f5] h-2.5 rounded-full transition-all" style="width: ${pct}%"></div>
           </div>
+          ${stuRows.length > 0 ? `<p class="text-[11px] font-semibold text-sky-700">${stuTotal} students total &bull; Avg ${stuAvg}/class</p>` : `<p class="text-[11px] text-slate-400">No student counts logged yet</p>`}
         `;
         grid.appendChild(card);
       });
@@ -1549,9 +1686,9 @@ function jsonOut(obj) {
     }
 
     function exportCsv() {
-      const headers = ["Date", "Day", "School Name", "Subject", "Chapter / Test Name", "Task Type", "Sync Status", "Notes", "Feedback"];
+      const headers = ["Date", "Day", "School Name", "Subject", "Chapter / Test Name", "Task Type", "Sync Status", "Notes", "Feedback", "Students Present"];
       const rows = state.tasks.map(x => [
-        x.date, x.day, x.school, x.subject, x.chapter, x.type, x.status, x.notes, x.feedback || ""
+        x.date, x.day, x.school, x.subject, x.chapter, x.type, x.status, x.notes, x.feedback || "", x.students !== undefined && x.students !== null ? x.students : ""
       ].map(v => `"${String(v || "").replace(/"/g, '""')}"`).join(","));
       const csv = [headers.join(","), ...rows].join("\n");
       const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
@@ -1696,6 +1833,45 @@ function jsonOut(obj) {
       };
       document.getElementById("btnCloseDelete").addEventListener("click", closeDel);
       document.getElementById("btnCancelDelete").addEventListener("click", closeDel);
+      // Students Present Auto-Prompt modal
+      const stuModal = document.getElementById("studentsModal");
+      const stuInput = document.getElementById("studentsCountInput");
+      const closeStu = () => {
+        state.pendingStudentTask = null;
+        stuModal.classList.add("hidden");
+      };
+      document.getElementById("btnCancelStudents").addEventListener("click", closeStu);
+      document.getElementById("btnStudentMinus").addEventListener("click", () => {
+        const val = parseInt(stuInput.value, 10);
+        stuInput.value = isNaN(val) || val <= 0 ? 0 : val - 1;
+      });
+      document.getElementById("btnStudentPlus").addEventListener("click", () => {
+        const val = parseInt(stuInput.value, 10);
+        stuInput.value = isNaN(val) ? 1 : val + 1;
+      });
+      document.getElementById("btnSaveStudentsComplete").addEventListener("click", () => {
+        const task = state.pendingStudentTask;
+        if (!task) return closeStu();
+        const raw = stuInput.value.trim();
+        task.students = raw === "" ? "" : Math.max(0, Number(raw));
+        if (!state.studentsEditOnly) task.status = "Completed";
+        saveLocal();
+        closeStu();
+        updateKPIs();
+        renderActiveView();
+        syncTaskToSheet(task);
+      });
+      document.getElementById("btnSkipStudents").addEventListener("click", () => {
+        const task = state.pendingStudentTask;
+        if (!task) return closeStu();
+        task.status = "Completed";
+        saveLocal();
+        closeStu();
+        updateKPIs();
+        renderActiveView();
+        syncTaskToSheet(task);
+      });
+
       document.getElementById("btnConfirmDelete").addEventListener("click", () => {
         const target = state.pendingDeleteTask;
         if (!target) {
